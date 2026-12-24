@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>云游巴蜀 · 单机校园灰模</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#b9d4dc;font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif}
+#game{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:fixed;inset:0;pointer-events:none;color:#fff;text-shadow:0 1px 3px #233}
+#brand{position:absolute;left:14px;top:12px;background:#182b38b8;padding:9px 12px;border-radius:12px;font-weight:700}
+#help{position:absolute;left:14px;bottom:14px;background:#182b38b8;padding:10px 12px;border-radius:12px;font-size:12px;line-height:1.6;max-width:290px}
+#buttons{position:absolute;right:12px;top:12px;display:flex;gap:8px;pointer-events:auto}
+button{border:0;border-radius:12px;padding:10px 13px;background:#ffffffed;color:#172b38;font-weight:700;box-shadow:0 2px 8px #0003}
+#hint{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:#182b38b8;padding:8px 12px;border-radius:12px;font-size:12px;white-space:nowrap}
+#touch{position:absolute;bottom:20px;right:16px;display:none;gap:10px;pointer-events:auto;align-items:end}
+.pad{display:grid;grid-template-columns:48px 48px 48px;grid-template-rows:48px 48px 48px;gap:4px}
+.pad button{padding:0;font-size:20px;background:#ffffffc9}
+#look{display:flex;flex-direction:column;gap:6px}
+#touch button{min-width:48px;min-height:46px}
+#toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:#142b38dd;padding:9px 14px;border-radius:12px;display:none}
+@media(pointer:coarse){#touch{display:flex}#help{max-width:190px;font-size:11px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div id="brand">云游巴蜀 <span style="font-size:11px;font-weight:400">｜单机灰模 V0.1</span></div>
+ <div id="hint">加载校园场景中…</div>
+ <div id="buttons">
+  <button id="view">切换：第一人称</button>
+  <button id="map">俯瞰校园</button>
+ </div>
+ <div id="help">电脑：WASD 移动，鼠标拖动观察，V 切换视角，M 俯瞰。<br>手机：使用右下角方向键移动，拖动屏幕观察。<br>当前为依据参考图搭建的比例示意灰模，非测绘复原。</div>
+ <div id="touch">
+  <div class="pad">
+   <span></span><button data-key="w">▲</button><span></span>
+   <button data-key="a">◀</button><button data-key="s">▼</button><button data-key="d">▶</button>
+   <span></span><button data-key="shift">跑</button><span></span>
+  </div>
+  <div id="look"><button id="jump">跳跃</button><button id="touchview">切换视角</button></div>
+ </div>
+ <div id="toast"></div>
+</div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const canvas=document.querySelector('#game');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xb9d4dc);scene.fog=new THREE.Fog(0xb9d4dc,115,260);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,500);
+scene.add(new THREE.HemisphereLight(0xeaf6ff,0x66705a,2.0));
+const sun=new THREE.DirectionalLight(0xfff1d7,2.2);sun.position.set(-55,90,35);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-110;sun.shadow.camera.right=110;sun.shadow.camera.top=110;sun.shadow.camera.bottom=-110;scene.add(sun);
+const mat=(c,r=.85)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+const grass=mat(0x78966c),road=mat(0x777b88),path=mat(0xc5bca9),cream=mat(0xc9b99b),dark=mat(0x383b43),roof=mat(0x4a4b52),windowMat=mat(0x7899a5,.35),trackMat=mat(0xb95743),blue=mat(0x477e9a),field=mat(0x6e9b62),white=mat(0xe9e3d6),gold=mat(0xd6b54d);
+function box(parent,x,y,z,w,h,d,m){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y+h/2,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
+function plane(parent,x,y,z,w,d,m){const o=new THREE.Mesh(new THREE.PlaneGeometry(w,d),m);o.rotation.x=-Math.PI/2;o.position.set(x,y,z);o.receiveShadow=true;parent.add(o);return o}
+const world=new THREE.Group();scene.add(world);
+plane(world,0,-.5,0,210,170,grass);
+// boundary roads and main paths
+plane(world,0,-.35,0,178,8,road).position.z=54;
+plane(world,0,-.34,0,8,112,road).position.x=-85;
+plane(world,0,-.33,0,160,5,path).position.set(0,-.32,10);
+plane(world,0,-.32,0,5,92,path).position.set(-8,-.31,-24);
+// track stadium in west/north side
+const stadium=new THREE.Group();world.add(stadium);
+plane(stadium,-42,-.22,-30,57,48,blue);
+const outer=new THREE.Mesh(new THREE.RingGeometry(13.7,18,80),trackMat);outer.rotation.x=-Math.PI/2;outer.position.set(-42,-.1,-30);stadium.add(outer);
+const inner=new THREE.Mesh(new THREE.CircleGeometry(13.7,80),field);inner.rotation.x=-Math.PI/2;inner.position.set(-42,-.09,-30);stadium.add(inner);
+for(let i=0;i<5;i++){const ring=new THREE.Mesh(new THREE.RingGeometry(14.1+i*.72,14.18+i*.72,80),white);ring.rotation.x=-Math.PI/2;ring.position.set(-42,-.075,-30);stadium.add(ring)}
+// small court blocks
+for(let i=0;i<3;i++){plane(world,-67+i*12,-.12,-2,9,15,blue);for(let j=0;j<2;j++)box(world,-67+i*12,-.05,-2+j*7,8,.035,.05,white)}
+// main academic cluster on east/south
+function building(name,x,z,w,d,h,floors=5,opts={}){
+ const g=new THREE.Group();g.position.set(x,0,z);world.add(g);
+ box(g,0,0,0,w,h,d,opts.body||cream);box(g,0,h,0,w+.5,.7,d+.5,opts.roof||roof);
+ // facade window bands, front faces toward -z
+ for(let f=0;f<floors;f++){
+  const yy=.9+f*(h-.9)/floors;
+  const count=Math.max(3,Math.floor(w/2.3));
+  for(let i=0;i<count;i++){
+   const xx=-w/2+1+(i*(w-2)/(count-1));
+   box(g,xx,yy,-d/2-.025,.78,.75,.055,windowMat);
+  }
+ }
+ // side windows
+ for(let f=0;f<floors;f++){const yy=.9+f*(h-.9)/floors;for(let i=0;i<Math.max(2,Math.floor(d/3));i++){const zz=-d/2+1+i*(d-2)/Math.max(1,Math.floor(d/3)-1);box(g,w/2+.025,yy,zz,.055,.75,.78,windowMat)}}
+ const label=makeLabel(name);label.position.set(0,h+2,0);g.add(label);
+ return g;
+}
+function makeLabel(t){const c=document.createElement('canvas');c.width=512;c.height=96;const ctx=c.getContext('2d');ctx.fillStyle='#26323a';ctx.font='bold 46px Microsoft YaHei, sans-serif';ctx.textAlign='center';ctx.fillText(t,256,65);const tex=new THREE.CanvasTexture(c);const m=new THREE.Mesh(new THREE.PlaneGeometry(12,2.25),new THREE.MeshBasicMaterial({map:tex,transparent:true,side:THREE.DoubleSide}));return m}
+building('教学楼',28,-34,17,42,18,6);
+building('教学楼',48,-24,15,35,16,5);
+building('综合楼',29,5,18,22,15,5);
+building('实验楼',51,8,19,25,16,5);
+building('宿舍及附属建筑',34,34,34,16,13,4);
+building('至善楼',-5,-4,17,25,22,6,{body:mat(0xc6aa83),roof:dark});
+const clock=box(world,-5,22,-4,8,8,9,dark);box(world,-5,26.2,-8.6,4.8,2.8,.2,gold);
+// entry gate at southern edge
+box(world,0,0,51,29,1.4,2,cream);box(world,-11,0,51,2.4,8,2,cream);box(world,11,0,51,2.4,8,2,cream);box(world,0,7.2,51,25,1.5,2,cream);
+const gateText=makeLabel('巴蜀中学');gateText.scale.set(.9,.9,.9);gateText.position.set(0,7.5,49.8);world.add(gateText);
+// plaza and trees
+plane(world,10,-.2,10,30,24,path);
+function tree(x,z,s=1){const trunk=mat(0x70533a),leaf=mat(0x4f8750);const t=new THREE.Group();t.position.set(x,0,z);world.add(t);const a=new THREE.Mesh(new THREE.CylinderGeometry(.18*s,.27*s,2*s,7),trunk);a.position.y=s;a.castShadow=true;t.add(a);const b=new THREE.Mesh(new THREE.SphereGeometry(1.25*s,8,7),leaf);b.position.y=2.4*s;b.scale.set(1,1.15,1);b.castShadow=true;t.add(b)}
+for(let i=0;i<22;i++){tree(-75+i*6,-55,.7+(i%3)*.12);tree(-75+i*6,47,.8); }
+for(let i=0;i<12;i++){tree(5+i*5,-12,.75);tree(5+i*5,22,.8)}
+for(let i=0;i<12;i++){tree(-17,-48+i*7,.8)}
+// pathways connecting buildings
+plane(world,10,-.24,-5,8,72,path);plane(world,29,-.23,18,55,6,path);
+const player=new THREE.Group();scene.add(player);
+const body= new THREE.Mesh(new THREE.CapsuleGeometry(.42,.85,4,8),mat(0x315a83));body.position.y=1.05;body.castShadow=true;player.add(body);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.29,12,10),mat(0xe1b994));head.position.y=1.83;head.castShadow=true;player.add(head);
+player.position.set(0,0,42);
+let mode='first',yaw=0,pitch=-.12,keys={},drag=false,lastX=0,lastY=0,jumpV=0,onGround=true,mapMode=false;
+const hint=document.querySelector('#hint'),viewBtn=document.querySelector('#view'),toast=document.querySelector('#toast');
+function say(t){toast.textContent=t;toast.style.display='block';clearTimeout(say.timer);say.timer=setTimeout(()=>toast.style.display='none',2200)}
+function setMode(m){mode=m;player.visible=m!=='first';viewBtn.textContent='切换：'+(mode==='first'?'第一人称':'第三人称');say(mode==='first'?'已切换到第一人称':'已切换到第三人称')}
+function toggleMap(){mapMode=!mapMode;say(mapMode?'俯瞰模式：拖动旋转，滚轮缩放':'返回漫游模式')}
+viewBtn.onclick=()=>setMode(mode==='first'?'third':'first');document.querySelector('#touchview').onclick=()=>viewBtn.onclick();document.querySelector('#map').onclick=toggleMap;
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='v')viewBtn.onclick();if(e.key.toLowerCase()==='m')toggleMap();if(e.code==='Space'&&onGround){jumpV=6;onGround=false}});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+canvas.addEventListener('pointerdown',e=>{drag=true;lastX=e.clientX;lastY=e.clientY;canvas.setPointerCapture(e.pointerId)});
+canvas.addEventListener('pointerup',()=>drag=false);
+canvas.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-lastX,dy=e.clientY-lastY;lastX=e.clientX;lastY=e.clientY;if(mapMode){yaw-=dx*.006;pitch=Math.max(-1.35,Math.min(-.25,pitch+dy*.004))}else{yaw-=dx*.005;pitch=Math.max(-1.0,Math.min(.55,pitch+dy*.004))}});
+addEventListener('wheel',e=>{if(mapMode)mapDist=Math.max(45,Math.min(190,mapDist+e.deltaY*.06))},{passive:true});
+document.querySelectorAll('[data-key]').forEach(b=>{const k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+document.querySelector('#jump').onclick=()=>{if(onGround){jumpV=6;onGround=false}};
+let mapDist=115;
+const clock3=new THREE.Clock();
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock3.getDelta(),.04);
+ let forward=(keys.w?1:0)-(keys.s?1:0),side=(keys.d?1:0)-(keys.a?1:0);const len=Math.hypot(forward,side)||1;forward/=len;side/=len;
+ const speed=keys.shift?13:7;
+ const dir=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+ player.position.addScaledVector(dir,forward*speed*dt);player.position.addScaledVector(right,side*speed*dt);
+ player.position.x=Math.max(-78,Math.min(78,player.position.x));player.position.z=Math.max(-65,Math.min(59,player.position.z));
+ if(!onGround){player.position.y+=jumpV*dt;jumpV-=15*dt;if(player.position.y<=0){player.position.y=0;jumpV=0;onGround=true}}
+ player.rotation.y=yaw;
+ if(mapMode){camera.position.set(Math.sin(yaw)*mapDist, mapDist*.9,Math.cos(yaw)*mapDist);camera.lookAt(0,0,0)}
+ else if(mode==='first'){camera.position.set(player.position.x,player.position.y+1.65,player.position.z);const look=new THREE.Vector3(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch));camera.lookAt(camera.position.clone().add(look))}
+ else{const target=new THREE.Vector3(player.position.x,player.position.y+1.3,player.position.z);const offset=new THREE.Vector3(Math.sin(yaw)*7,3.2,Math.cos(yaw)*7);camera.position.lerp(target.clone().add(offset),.13);camera.lookAt(target)}
+ hint.textContent=mapMode?'俯瞰校园｜按 M 返回漫游':(mode==='first'?'第一人称漫游｜V 切换第三人称':'第三人称漫游｜V 切换第一人称');
+ renderer.render(scene,camera)}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body>
+</html>
